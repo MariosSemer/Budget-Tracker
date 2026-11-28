@@ -8,6 +8,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
 
+	"budgettracker/internal/budget"
 	handlers "budgettracker/internal/httpapi"
 )
 
@@ -42,6 +43,21 @@ func requestLogger(next http.Handler) http.Handler {
 // mount
 func (app *application) mount() http.Handler {
 	r := chi.NewRouter()
+	store := budget.NewMemoryStore()
+	addHandler := &handlers.AddHandler{
+		Logger: slog.Default(),
+		Store:  store,
+	}
+
+	listHandler := &handlers.ListHandler{
+		Logger: slog.Default(),
+		Store:  store,
+	}
+
+	balanceHandler := &handlers.BalanceHandler{
+		Logger: slog.Default(),
+		Store:  store,
+	}
 
 	// A good base middleware stack
 	r.Use(middleware.RequestID)
@@ -56,6 +72,9 @@ func (app *application) mount() http.Handler {
 
 	healthHandler := &handlers.HealthHandler{}
 	r.Get("/health", healthHandler.Check)
+	r.Post("/transactions", addHandler.AddFunc)
+	r.Get("/transactions", listHandler.ListFunc)
+	r.Get("/balance", balanceHandler.BalanceFunc)
 
 	return r
 }

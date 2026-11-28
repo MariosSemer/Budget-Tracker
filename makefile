@@ -11,3 +11,12 @@ build:
 tidy:
 	go mod tidy
 	go mod vendor
+
+balance:
+	go test ./internal/budget/ -v
+
+#Imports chi
+deps:
+	go get github.com/go-chi/chi/v5
+	go mod tidy
+	go mod vendor

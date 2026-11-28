@@ -12,8 +12,8 @@ func ParseDate(s string) (time.Time, error) {
 
 	const dataLayout = "2006-01-02"
 
-	parsedDate, err := time.Parse("2026-01-02", s)
-	if err != nil || parsedDate.Format("2026-01-02") != s {
+	parsedDate, err := time.Parse(dataLayout, s)
+	if err != nil || parsedDate.Format(dataLayout) != s {
 		return time.Time{}, errors.New("Date must be YYYY-MM-DD.")
 	}
 	return parsedDate, nil

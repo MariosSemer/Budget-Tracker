@@ -7,7 +7,7 @@ import (
 	"unicode/utf8"
 )
 
-func AddValidation(req *Transaction, today time.Time) error {
+func AddValidation(s Store, req *Transaction, today time.Time) error {
 
 	req.Category = Category(Normalise(string(req.Category)))
 
@@ -21,6 +21,15 @@ func AddValidation(req *Transaction, today time.Time) error {
 
 	if req.Amount <= 0 {
 		return errors.New("Amount must be positive.")
+	}
+
+	kind, ok := req.Category.Kind()
+	if !ok {
+		return errors.New("Uknown category.")
+	}
+
+	if kind == "expense" && req.Amount > Balance(s) {
+		return errors.New("Amount exceeds current balance.")
 	}
 
 	parsedDate, err := ParseDate(req.Date)
