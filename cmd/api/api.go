@@ -64,6 +64,7 @@ func (app *application) mount() http.Handler {
 	r.Use(middleware.Timeout(60 * time.Second))
 
 	healthHandler := &handlers.HealthHandler{}
+	// Shutdown testing
 	r.Get("/slow", func(w http.ResponseWriter, r *http.Request) {
 		time.Sleep(5 * time.Second)
 		w.Write([]byte("done\n"))
