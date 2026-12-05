@@ -1,13 +1,18 @@
 package budget
 
 import (
+	"context"
 	"fmt"
 	"log/slog"
 )
 
-func Balance(s Store) int64 {
+func Balance(ctx context.Context, s Service) (int64, error) {
+	list, err := s.List(ctx)
+	if err != nil {
+		return 0, nil
+	}
 	var total int64
-	for _, t := range s.List() {
+	for _, t := range list {
 		kind, ok := t.Category.Kind()
 		fmt.Printf("id=%d category=%q kind=%q ok=%v\n", t.ID, t.Category, kind, ok)
 		if !ok {
@@ -21,5 +26,5 @@ func Balance(s Store) int64 {
 			total -= t.Amount
 		}
 	}
-	return total
+	return total, nil
 }

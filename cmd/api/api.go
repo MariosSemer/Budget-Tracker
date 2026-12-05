@@ -1,6 +1,9 @@
 package main
 
 import (
+	"context"
+	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"time"
@@ -8,8 +11,8 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
 
+	"budgettracker/internal/budget"
 	handlers "budgettracker/internal/httpapi"
-	"budgettracker/internal/storage/memory"
 )
 
 // middleware logger
@@ -43,18 +46,8 @@ func requestLogger(next http.Handler) http.Handler {
 // mount
 func (app *application) mount() http.Handler {
 	r := chi.NewRouter()
-	store := memory.New()
-	addHandler := &handlers.AddHandler{
-		Logger: slog.Default(),
-		Store:  store,
-	}
-
-	listHandler := &handlers.ListHandler{
-		Logger: slog.Default(),
-		Store:  store,
-	}
-
-	balanceHandler := &handlers.BalanceHandler{
+	store := budget.New()
+	handler := &handlers.Handler{
 		Logger: slog.Default(),
 		Store:  store,
 	}
@@ -71,16 +64,20 @@ func (app *application) mount() http.Handler {
 	r.Use(middleware.Timeout(60 * time.Second))
 
 	healthHandler := &handlers.HealthHandler{}
+	r.Get("/slow", func(w http.ResponseWriter, r *http.Request) {
+		time.Sleep(5 * time.Second)
+		w.Write([]byte("done\n"))
+	})
 	r.Get("/health", healthHandler.Check)
-	r.Post("/transactions", addHandler.AddFunc)
-	r.Get("/transactions", listHandler.ListFunc)
-	r.Get("/balance", balanceHandler.BalanceFunc)
+	r.Post("/transactions", handler.AddFunc)
+	r.Get("/transactions", handler.ListFunc)
+	r.Get("/balance", handler.BalanceFunc)
 
 	return r
 }
 
 // run
-func (app *application) run(h http.Handler) error {
+func (app *application) run(ctx context.Context, h http.Handler) error {
 	srv := &http.Server{
 		Addr:         app.config.addr,
 		Handler:      h,
@@ -89,9 +86,32 @@ func (app *application) run(h http.Handler) error {
 		IdleTimeout:  time.Second * 60,
 	}
 
-	slog.Info("server starting", "addr", app.config.addr)
+	serverErr := make(chan error, 1)
+	go func() {
+		slog.Info("server starting", "addr", app.config.addr)
+		serverErr <- srv.ListenAndServe()
+	}()
 
-	return srv.ListenAndServe()
+	select {
+	case err := <-serverErr:
+		return err
+	case <-ctx.Done():
+		slog.Info("shutting down")
+	}
+
+	// ctx is already cancelled, so use a fresh parent
+	shutdownCtx, cancel := context.WithTimeout(context.Background(), app.config.Web.ShutdownTimeout)
+	defer cancel()
+
+	if err := srv.Shutdown(shutdownCtx); err != nil {
+		srv.Close()
+		return fmt.Errorf("graceful shutdown: %w", err)
+	}
+
+	if err := <-serverErr; !errors.Is(err, http.ErrServerClosed) {
+		return err
+	}
+	return nil
 }
 
 type application struct {
@@ -101,8 +121,13 @@ type application struct {
 type config struct {
 	addr string
 	db   dbConfig
+	Web  webConfig
 }
 
 type dbConfig struct {
 	dsn string
+}
+
+type webConfig struct {
+	ShutdownTimeout time.Duration
 }

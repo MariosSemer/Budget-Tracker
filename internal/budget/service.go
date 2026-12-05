@@ -1,49 +1,69 @@
 package budget
 
 import (
+	"context"
 	"fmt"
+	"sort"
 	"sync"
-	"time"
 )
 
-type Service struct {
-	mu    sync.Mutex // makes "check, then change" one step
-	store Store
+// Service is what the domain needs from storage.
+type Service interface {
+	Add(ctx context.Context, t Transaction) (Transaction, error)
+	List(ctx context.Context) ([]Transaction, error)
+	Delete(ctx context.Context, id int64) error
 }
 
-func NewService(s Store) *Service {
-	return &Service{store: s}
+type Store struct {
+	mu           sync.RWMutex
+	transactions map[int64]Transaction
+	nextID       int64
 }
 
-func (s *Service) Add(t Transaction, today time.Time) (Transaction, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+func New() *Store {
+	return &Store{
+		transactions: make(map[int64]Transaction),
+		nextID:       1,
+	}
+}
 
-	if err := AddValidation(s.store, &t, today); err != nil {
+func (s *Store) Add(ctx context.Context, t Transaction) (Transaction, error) {
+	if err := ctx.Err(); err != nil {
 		return Transaction{}, err
 	}
-	return s.store.Add(t), nil
-}
 
-func (s *Service) Delete(id int64) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	for _, t := range s.store.List() {
-		if t.ID == id {
-			if kind, _ := t.Category.Kind(); kind == Income && t.Amount > Balance(s.store) {
-				return ErrInsufficientBalance
-			}
-			return s.store.Delete(id)
-		}
+	t.ID = s.nextID
+	s.nextID++
+	s.transactions[t.ID] = t
+	return t, nil
+}
+
+func (s *Store) List(ctx context.Context) ([]Transaction, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
 	}
-	return fmt.Errorf("%w: id %d", ErrNotFound, id)
+
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	list := make([]Transaction, 0, len(s.transactions))
+	for _, t := range s.transactions {
+		list = append(list, t)
+	}
+	sort.Slice(list, func(i, j int) bool { return list[i].ID < list[j].ID })
+	return list, nil
 }
 
-func (s *Service) List() []Transaction {
-	return s.store.List()
-}
+func (s *Store) Delete(ctx context.Context, id int64) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
 
-func (s *Service) Balance() int64 {
-	return Balance(s.store)
+	if _, ok := s.transactions[id]; !ok {
+		return fmt.Errorf("%w: id %d", ErrNotFound, id)
+	}
+	delete(s.transactions, id)
+	return nil
 }
