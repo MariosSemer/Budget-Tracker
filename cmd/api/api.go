@@ -8,8 +8,8 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
 
-	"budgettracker/internal/budget"
 	handlers "budgettracker/internal/httpapi"
+	"budgettracker/internal/storage/memory"
 )
 
 // middleware logger
@@ -43,7 +43,7 @@ func requestLogger(next http.Handler) http.Handler {
 // mount
 func (app *application) mount() http.Handler {
 	r := chi.NewRouter()
-	store := budget.NewMemoryStore()
+	store := memory.New()
 	addHandler := &handlers.AddHandler{
 		Logger: slog.Default(),
 		Store:  store,

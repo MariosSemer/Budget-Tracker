@@ -1,5 +1,11 @@
 package budget
 
+import (
+	"strings"
+	"time"
+	"unicode/utf8"
+)
+
 type Category string
 
 const (
@@ -48,4 +54,33 @@ type Transaction struct {
 	Amount      int64    `json:"amount"`                // in cents, always positive
 	Date        string   `json:"date"`                  // the day it happened
 	Description string   `json:"description,omitempty"` // optional
+}
+
+const maxDescriptionLen = 100
+
+// Validate normalises the caller's fields and checks them.
+func (t *Transaction) Validate(today time.Time) error {
+	t.Category = Category(Normalise(string(t.Category)))
+	if _, ok := t.Category.Kind(); !ok {
+		return ErrUnknownCategory
+	}
+
+	if t.Amount <= 0 {
+		return ErrInvalidAmount
+	}
+
+	date, err := ParseDate(t.Date)
+	if err != nil {
+		return err
+	}
+	if date.After(today) {
+		return ErrFutureDate
+	}
+
+	t.Description = strings.TrimSpace(t.Description)
+	if utf8.RuneCountInString(t.Description) > maxDescriptionLen {
+		return ErrDescriptionTooLong
+	}
+
+	return nil
 }
